@@ -28,11 +28,14 @@ p{margin:0}
 
 #live{position:fixed;inset:0;background:#000}
 #live video,#live canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+#live.front video,#live.front canvas{transform:scaleX(-1)}
 #status{position:absolute;inset:0 0 auto;padding:calc(16px + env(safe-area-inset-top)) 18px 16px;background:var(--ball);color:#fff;font-size:28px;line-height:1.2;font-weight:700;text-align:center}
 #status.hold{background:var(--wait)}
 #status.ready{background:var(--ok)}
 #bar{position:absolute;inset:auto 0 0;padding:12px 16px calc(12px + env(safe-area-inset-bottom));background:rgba(0,0,0,.72);display:flex;align-items:center;justify-content:space-between;gap:12px}
-#bar button{background:#3a3c44;flex:none}
+#bar button{background:#3a3c44;flex:none;padding:0 14px}
+#bar div{display:flex;gap:8px;flex:none}
+#bar button:disabled{opacity:.5}
 #stats{font-size:15px;font-variant-numeric:tabular-nums}
 </style>
 </head>
@@ -61,7 +64,7 @@ p{margin:0}
   </svg>
   <main>
     <h1>שים את הטלפון, והוא יגיד לך מתי להתחיל</h1>
-    <p>הנח אותו לאורך על משהו יציב, 3 עד 4 מטרים ממך, מהצד של היד הקולעת. המצלמה האחורית פונה אליך.</p>
+    <p>הנח אותו לאורך על משהו יציב, 3 עד 4 מטרים ממך, מהצד של היד הקולעת. המצלמה פונה אליך, ואפשר להחליף בין אחורית לקדמית במסך הבדיקה.</p>
     <div class="hands" role="group" aria-label="יד קולעת">
       <button id="right" aria-pressed="true">קולע בימין</button>
       <button id="left" aria-pressed="false">קולע בשמאל</button>
@@ -76,7 +79,7 @@ p{margin:0}
   <video id="video" playsinline muted></video>
   <canvas id="canvas"></canvas>
   <div id="status" role="status"></div>
-  <div id="bar"><span id="stats"></span><button id="stop">סיום</button></div>
+  <div id="bar"><span id="stats"></span><div><button id="flip">החלף מצלמה</button><button id="stop">סיום</button></div></div>
 </section>
 
 <script type="module">
@@ -201,7 +204,7 @@ const video = $('video'), canvas = $('canvas'), ctx = canvas.getContext('2d');
 const lightCanvas = Object.assign(document.createElement('canvas'), { width: 32, height: 32 });
 const lightCtx = lightCanvas.getContext('2d', { willReadFrequently: true });
 const BONES = [[11,13],[13,15],[12,14],[14,16],[11,12],[11,23],[12,24],[23,24],[23,25],[25,27],[24,26],[26,28]];
-let hand = 'right', pose = null, run = null;
+let hand = 'right', facing = 'environment', pose = null, run = null;
 
 function setHand(h) {
   hand = h;
@@ -227,6 +230,33 @@ function fail(message) {
   $('error').hidden = false;
 }
 
+async function openCamera(session) {
+  // iPhone runs one camera at a time, so the old one must close first.
+  session.stream?.getTracks().forEach(x => x.stop());
+  const stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: {
+    facingMode: facing, width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 60 } } });
+  if (run !== session) return stream.getTracks().forEach(x => x.stop());   // closed meanwhile
+  session.stream = video.srcObject = stream;
+  session.fps = stream.getVideoTracks()[0].getSettings().frameRate;
+  // Only the display is mirrored; the analysis still sees the true left and right.
+  $('live').classList.toggle('front', facing === 'user');
+  await video.play();
+}
+
+async function flip() {
+  const session = run;
+  $('flip').disabled = true;
+  facing = facing === 'user' ? 'environment' : 'user';
+  session.gate = new SetupGate(hand);          // a new view needs a new approval
+  voice.reset();
+  try { await openCamera(session); }
+  catch (e) {
+    console.error(e);
+    facing = facing === 'user' ? 'environment' : 'user';   // retry with the one that worked
+    if (run === session) fail('לא הצלחתי לפתוח את המצלמה השנייה. לחץ "התחל בדיקה" כדי לחזור לקודמת.');
+  } finally { $('flip').disabled = false; }
+}
+
 async function start() {
   const button = $('start');
   button.disabled = true; $('error').hidden = true;
@@ -249,16 +279,12 @@ async function start() {
 
     button.textContent = 'פותח מצלמה';
     if (!navigator.mediaDevices) return fail('המצלמה עובדת רק בכתובת שמתחילה ב-https.');
-    session.stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: {
-      facingMode: 'environment', width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 60 } } });
-    video.srcObject = session.stream;
-    await video.play();
+    await openCamera(session);
     button.textContent = 'טוען זיהוי גוף';
     await loadPose();
     if (!session.events) return fail('הטלפון לא שולח נתוני תנועה. פתח את העמוד בספארי באייפון.');
     session.lock = await navigator.wakeLock?.request('screen').catch(() => null);
     $('home').hidden = true; $('live').hidden = false;
-    session.fps = video.srcObject.getVideoTracks()[0].getSettings().frameRate;
     session.count = 0; session.from = performance.now(); session.ms = 0;
     requestAnimationFrame(loop);
   } catch (e) {
@@ -315,7 +341,7 @@ function loop() {
     $('status').className = state;
     voice.update(state, t);
     if (now - s.from > 1000) {
-      $('stats').textContent = `ניתוח: ${Math.round(s.count * 1000 / (now - s.from))} לשנייה, ${Math.round(s.ms / s.count)} מ"ש לפריים. מצלמה: ${Math.round(s.fps || 0)}`;
+      $('stats').textContent = `ניתוח ${Math.round(s.count * 1000 / (now - s.from))} לשנייה · ${Math.round(s.ms / s.count)} מ"ש · מצלמה ${Math.round(s.fps || 0)}`;
       s.count = 0; s.ms = 0; s.from = now;
     }
   }
@@ -325,6 +351,7 @@ function loop() {
 $('right').onclick = () => setHand('right');
 $('left').onclick = () => setHand('left');
 $('start').onclick = start;
+$('flip').onclick = flip;
 $('stop').onclick = stop;
 </script>
 </body>
