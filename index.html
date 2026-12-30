@@ -23,6 +23,9 @@ p{margin:0}
 .hands button[aria-pressed=true]{background:var(--line);color:var(--paint);font-weight:700}
 #start{background:var(--ball);color:#fff;font-weight:700;font-size:20px;min-height:60px}
 #start:disabled{opacity:.6}
+#result{background:#24262d;border-radius:14px;padding:16px;display:grid;gap:10px}
+#result strong{font-size:24px;line-height:1.2}
+#share{background:var(--line);color:var(--paint);font-weight:700}
 #error{background:#4a1c14;border-radius:12px;padding:12px 14px}
 .small{font-size:14px;color:#c9c3b8}
 
@@ -70,8 +73,13 @@ p{margin:0}
       <button id="left" aria-pressed="false">קולע בשמאל</button>
     </div>
     <p id="error" role="alert" hidden></p>
+    <div id="result" hidden>
+      <strong id="count"></strong>
+      <p>הקובץ מכיל רק את נקודות הגוף, בלי תמונה. הוא נמחק כשמתחילים בדיקה חדשה.</p>
+      <button id="share">שתף קובץ נתונים</button>
+    </div>
     <button id="start">התחל בדיקה</button>
-    <p class="small">הגבר את עוצמת הקול, ההנחיות מושמעות בקול. הווידאו מנותח בטלפון ולא נשמר ולא נשלח.</p>
+    <p class="small">הגבר את עוצמת הקול, ההנחיות מושמעות בקול. הווידאו מנותח בטלפון ולא נשמר. נקודות הגוף יוצאות מהטלפון רק אם תשתף את הקובץ.</p>
   </main>
 </section>
 
@@ -96,6 +104,8 @@ const SIDE_RATIO = .55;    // shoulder width / torso length; larger = not side-o
 
 const LIB = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.21';
 const MODEL = 'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/latest/pose_landmarker_lite.task';
+
+const JOINTS = [0, 11, 12, 13, 14, 15, 16, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32];
 
 const TEXT = {
   moving: 'הטלפון זז, הנח אותו על משהו יציב',
@@ -174,6 +184,42 @@ class SetupGate {
   }
 }
 
+// First, rough shot detection. A shot = the shooting wrist rises from below the
+// shoulder to above the head with a nearly straight elbow. To be tuned on real data.
+class ShotCounter {
+  constructor(hand) { this.ids = hand === 'right' ? [12, 14, 16] : [11, 13, 15]; this.armed = false; this.times = []; }
+  add(t, lm, aspect) {
+    if (!lm) return false;
+    const [s, e, w] = this.ids.map(i => [lm[i].x * aspect, lm[i].y]);
+    if (lm[this.ids[2]].visibility < .4) return false;
+    if (w[1] > s[1]) this.armed = true;
+    const a = [s[0] - e[0], s[1] - e[1]], b = [w[0] - e[0], w[1] - e[1]];
+    const angle = Math.acos((a[0] * b[0] + a[1] * b[1]) / (Math.hypot(...a) * Math.hypot(...b) || 1)) * 180 / Math.PI;
+    if (!this.armed || w[1] > lm[0].y || angle < 145) return false;
+    this.armed = false;
+    if (this.times.length && t - this.times.at(-1) < 1) return false;
+    this.times.push(t);
+    return true;
+  }
+}
+
+// Body points only, never the picture. Kept in memory until the player shares them.
+class Recorder {
+  constructor(hand) { this.hand = hand; this.rows = []; this.first = null; }
+  add(t, lm, approved, aspect) {
+    if (this.first === null) { if (!approved) return; this.first = t; }
+    if (t - this.first > 900) return;                    // 15 minutes at most
+    const row = [Math.round((t - this.first) * 1000), +approved, aspect.toFixed(4)];
+    if (lm) for (const i of JOINTS) row.push(lm[i].x.toFixed(4), lm[i].y.toFixed(4), lm[i].visibility.toFixed(2));
+    this.rows.push(row.join(','));
+  }
+  file(shots) {
+    const info = `# hand=${this.hand} shots_ms=${shots.map(t => Math.round((t - this.first) * 1000)).join(' ')}`;
+    const head = ['ms', 'approved', 'aspect', ...JOINTS.flatMap(i => [`x${i}`, `y${i}`, `v${i}`])].join(',');
+    return new File([[info, head, ...this.rows].join('\n')], 'shots.csv', { type: 'text/csv' });
+  }
+}
+
 // ---------- voice ----------
 const voice = {
   state: null, since: 0, said: null, saidAt: -99,
@@ -204,7 +250,7 @@ const video = $('video'), canvas = $('canvas'), ctx = canvas.getContext('2d');
 const lightCanvas = Object.assign(document.createElement('canvas'), { width: 32, height: 32 });
 const lightCtx = lightCanvas.getContext('2d', { willReadFrequently: true });
 const BONES = [[11,13],[13,15],[12,14],[14,16],[11,12],[11,23],[12,24],[23,24],[23,25],[25,27],[24,26],[26,28]];
-let hand = 'right', facing = 'environment', pose = null, run = null;
+let hand = 'right', facing = 'environment', pose = null, run = null, data = null;
 
 function setHand(h) {
   hand = h;
@@ -259,10 +305,10 @@ async function flip() {
 
 async function start() {
   const button = $('start');
-  button.disabled = true; $('error').hidden = true;
+  button.disabled = true; $('error').hidden = $('result').hidden = true;
   voice.reset();
   voice.say('מתחילים');                 // iPhone allows speech only after a tap
-  const session = run = { motion: new PhoneMotion(), gate: new SetupGate(hand), events: 0 };
+  const session = run = { motion: new PhoneMotion(), gate: new SetupGate(hand), shots: new ShotCounter(hand), rec: new Recorder(hand), events: 0 };
   try {
     // This must be the first thing awaited: iPhone asks only during the tap.
     if (window.DeviceMotionEvent?.requestPermission) {
@@ -299,6 +345,11 @@ async function start() {
 
 function stop() {
   if (!run) return;
+  if (run.rec.rows.length) {
+    data = run.rec.file(run.shots.times);
+    $('count').textContent = `ספרתי ${run.shots.times.length} זריקות`;
+    $('result').hidden = false;
+  }
   removeEventListener('devicemotion', run.onMotion);
   run.stream?.getTracks().forEach(x => x.stop());
   run.lock?.release();
@@ -329,6 +380,7 @@ let lastFrame = -1;
 function loop() {
   const s = run;
   if (!s) return;
+  requestAnimationFrame(loop);     // first, so one bad frame cannot stop the session
   if (video.currentTime !== lastFrame && video.videoWidth) {
     lastFrame = video.currentTime;
     const now = performance.now(), t = now / 1000;
@@ -337,7 +389,13 @@ function loop() {
     const state = s.gate.update({ t, motion: s.motion, light: brightness(), landmarks,
       aspect: video.videoWidth / video.videoHeight });
     drawBody(landmarks, state === 'ready' || state === 'hold');
-    $('status').textContent = TEXT[state];
+    s.rec.add(t, landmarks, state === 'ready', video.videoWidth / video.videoHeight);
+    if (state === 'ready') {
+      s.readyAt ??= t;
+      if (s.shots.add(t, landmarks, video.videoWidth / video.videoHeight)) voice.say(String(s.shots.times.length));
+    } else { s.readyAt = null; s.shots.armed = false; }
+    const counting = state === 'ready' && (s.shots.times.length || t - s.readyAt > 4);
+    $('status').textContent = counting ? `זריקות: ${s.shots.times.length}` : TEXT[state];
     $('status').className = state;
     voice.update(state, t);
     if (now - s.from > 1000) {
@@ -345,12 +403,17 @@ function loop() {
       s.count = 0; s.ms = 0; s.from = now;
     }
   }
-  requestAnimationFrame(loop);
 }
 
 $('right').onclick = () => setHand('right');
 $('left').onclick = () => setHand('left');
 $('start').onclick = start;
+$('share').onclick = async () => {
+  if (navigator.canShare?.({ files: [data] })) return navigator.share({ files: [data] }).catch(() => {});
+  const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(data), download: data.name });
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+};
 $('flip').onclick = flip;
 $('stop').onclick = stop;
 </script>
