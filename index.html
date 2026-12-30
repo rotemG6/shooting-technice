@@ -1,0 +1,331 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>בדיקת הצבה לקליעה</title>
+<style>
+:root{color-scheme:dark;--paint:#15161a;--wood:#dba463;--line:#f6efe4;--ball:#d9482b;--ok:#1c9a55;--wait:#a86a00}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%;margin:0}
+body{background:var(--paint);color:var(--line);font:17px/1.5 -apple-system,"Helvetica Neue",Arial,sans-serif;overflow:hidden}
+[hidden]{display:none!important}
+button{font:inherit;color:inherit;border:0;border-radius:14px;min-height:52px;padding:0 18px;cursor:pointer}
+button:focus-visible{outline:3px solid var(--line);outline-offset:2px}
+
+#home{height:100%;overflow-y:auto;display:flex;flex-direction:column}
+#home svg{display:block;width:100%;height:42vh;background:var(--wood)}
+#home main{padding:22px max(20px,env(safe-area-inset-right)) calc(22px + env(safe-area-inset-bottom));max-width:560px;width:100%;margin:0 auto;display:grid;gap:16px}
+h1{font-size:32px;line-height:1.1;margin:0}
+p{margin:0}
+.hands{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.hands button{background:#2a2c33}
+.hands button[aria-pressed=true]{background:var(--line);color:var(--paint);font-weight:700}
+#start{background:var(--ball);color:#fff;font-weight:700;font-size:20px;min-height:60px}
+#start:disabled{opacity:.6}
+#error{background:#4a1c14;border-radius:12px;padding:12px 14px}
+.small{font-size:14px;color:#c9c3b8}
+
+#live{position:fixed;inset:0;background:#000}
+#live video,#live canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+#status{position:absolute;inset:0 0 auto;padding:calc(16px + env(safe-area-inset-top)) 18px 16px;background:var(--ball);color:#fff;font-size:28px;line-height:1.2;font-weight:700;text-align:center}
+#status.hold{background:var(--wait)}
+#status.ready{background:var(--ok)}
+#bar{position:absolute;inset:auto 0 0;padding:12px 16px calc(12px + env(safe-area-inset-bottom));background:rgba(0,0,0,.72);display:flex;align-items:center;justify-content:space-between;gap:12px}
+#bar button{background:#3a3c44;flex:none}
+#stats{font-size:15px;font-variant-numeric:tabular-nums}
+</style>
+</head>
+<body>
+
+<section id="home">
+  <svg viewBox="0 0 400 300" preserveAspectRatio="xMidYMid slice" role="img" aria-label="מבט מלמעלה: הטלפון עומד מהצד של היד הקולעת">
+    <rect x="135" y="-10" width="130" height="135" fill="#15161a"/>
+    <g fill="none" stroke="#f6efe4" stroke-width="4">
+      <rect x="135" y="-10" width="130" height="135"/>
+      <circle cx="200" cy="125" r="42"/>
+      <path d="M40 -10V60A165 165 0 0 0 360 60V-10"/>
+    </g>
+    <path d="M172 14h56" stroke="#f6efe4" stroke-width="6"/>
+    <circle cx="200" cy="30" r="12" fill="none" stroke="#d9482b" stroke-width="5"/>
+    <g id="phoneSide">
+      <path d="M338 178L200 128V228Z" fill="#fff" opacity=".45"/>
+      <rect x="334" y="158" width="13" height="40" rx="4" fill="#15161a"/>
+    </g>
+    <ellipse cx="200" cy="180" rx="30" ry="13" fill="#15161a"/>
+    <circle cx="200" cy="178" r="12" fill="#8a5a3a"/>
+    <circle id="ballDot" cx="216" cy="158" r="10" fill="#d9482b"/>
+    <g fill="#15161a" font-size="17" font-weight="700" text-anchor="middle">
+      <text x="200" y="216">אתה</text><text id="phoneText" x="326" y="222">הטלפון</text>
+    </g>
+  </svg>
+  <main>
+    <h1>שים את הטלפון, והוא יגיד לך מתי להתחיל</h1>
+    <p>הנח אותו לאורך על משהו יציב, 3 עד 4 מטרים ממך, מהצד של היד הקולעת. המצלמה האחורית פונה אליך.</p>
+    <div class="hands" role="group" aria-label="יד קולעת">
+      <button id="right" aria-pressed="true">קולע בימין</button>
+      <button id="left" aria-pressed="false">קולע בשמאל</button>
+    </div>
+    <p id="error" role="alert" hidden></p>
+    <button id="start">התחל בדיקה</button>
+    <p class="small">הגבר את עוצמת הקול, ההנחיות מושמעות בקול. הווידאו מנותח בטלפון ולא נשמר ולא נשלח.</p>
+  </main>
+</section>
+
+<section id="live" hidden>
+  <video id="video" playsinline muted></video>
+  <canvas id="canvas"></canvas>
+  <div id="status" role="status"></div>
+  <div id="bar"><span id="stats"></span><button id="stop">סיום</button></div>
+</section>
+
+<script type="module">
+// ---------- settings (tune these after testing on a real court) ----------
+const HOLD = 2;            // seconds everything must be OK before approval
+const TURN_LIMIT = 2;      // degrees/second; above this the phone is moving
+const TILT_LIMIT = 7;      // degrees sideways
+const PITCH_LIMIT = 25;    // degrees up or down
+const BUMP_ANGLE = 1.5;    // degrees turned since approval that cancel it
+const MIN_LIGHT = 45;      // 0-255
+const BODY_MIN = .35, BODY_MAX = .75;   // head-to-ankle height / frame height
+const HEADROOM = .22;      // free space above the head
+const SIDE_RATIO = .55;    // shoulder width / torso length; larger = not side-on
+
+const LIB = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.21';
+const MODEL = 'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/latest/pose_landmarker_lite.task';
+
+const TEXT = {
+  moving: 'הטלפון זז, הנח אותו על משהו יציב',
+  tilted: 'הטלפון עקום, יישר אותו',
+  pitched: 'הטלפון נוטה מדי, העמד אותו זקוף',
+  dark: 'חשוך מדי, צריך יותר אור',
+  no_player: 'לא רואים אותך, היכנס לפריים',
+  cut: 'לא רואים את כל הגוף, זוז קצת',
+  far: 'רחוק מדי, התקרב לטלפון',
+  close: 'קרוב מדי, התרחק מהטלפון',
+  headroom: 'צריך יותר מקום מעל הראש, התרחק קצת',
+  not_side: 'הסתובב, הטלפון צריך לראות אותך מהצד',
+  wrong_side: 'הטלפון בצד הלא נכון, העבר אותו לצד של היד הקולעת',
+  hold: 'מצוין, עוד רגע',
+  ready: 'הטלפון במקום ויציב, אפשר להתחיל',
+  bumped: 'הטלפון זז, בודק מחדש',
+};
+
+// ---------- decision logic (no browser APIs, so it can be tested alone) ----------
+function checkPlayer(lm, aspect, hand) {
+  if (!lm) return 'no_player';
+  const p = lm.map(q => [q.x * aspect, q.y]);      // same units on both axes
+  const [nose, ls, rs, lh, rh] = [0, 11, 12, 23, 24].map(i => p[i]);
+  const ankle = Math.max(p[27][1], p[28][1]);
+  const seen = Math.max(lm[27].visibility, lm[28].visibility) > .5;
+  if (!seen || ankle > .99 || nose[1] < .01) return 'cut';
+  const height = ankle - nose[1];
+  if (height < BODY_MIN) return 'far';
+  if (height > BODY_MAX) return 'close';
+  if (nose[1] < HEADROOM) return 'headroom';
+  const sx = (ls[0] + rs[0]) / 2, sy = (ls[1] + rs[1]) / 2;
+  const torso = Math.hypot(sx - (lh[0] + rh[0]) / 2, sy - (lh[1] + rh[1]) / 2);
+  if (!torso || Math.abs(ls[0] - rs[0]) / torso > SIDE_RATIO) return 'not_side';
+  // A player facing the right edge of the image shows us their right side.
+  return (nose[0] > sx ? 'right' : 'left') === hand ? null : 'wrong_side';
+}
+
+// Tracks the phone itself, from its gyroscope and gravity.
+class PhoneMotion {
+  constructor() { this.calmSince = null; this.turned = [0, 0, 0]; this.tilt = this.pitch = 0; this.last = null; }
+  add(t, rot, g) {
+    const rate = Math.hypot(...rot);
+    if (rate > TURN_LIMIT) this.calmSince = null;
+    else this.calmSince ??= t;
+    // Ignore gyro noise, or the total slowly drifts while the phone is still.
+    const dt = this.last === null ? 0 : Math.min(t - this.last, .1);
+    if (rate > .7) rot.forEach((r, i) => this.turned[i] += r * dt);
+    this.last = t;
+    const deg = 180 / Math.PI, side = Math.min(Math.abs(g[0]), Math.abs(g[1])), up = Math.max(Math.abs(g[0]), Math.abs(g[1]));
+    this.tilt = Math.atan2(side, up) * deg;
+    this.pitch = Math.atan2(Math.abs(g[2]), Math.hypot(g[0], g[1])) * deg;
+  }
+  calm(t) { return this.calmSince !== null && t - this.calmSince > .5; }
+  turnedBy() { return Math.hypot(...this.turned); }
+  resetTurn() { this.turned = [0, 0, 0]; }
+}
+
+class SetupGate {
+  constructor(hand) { this.hand = hand; this.okSince = null; this.approved = false; }
+  update({ t, motion, light, landmarks, aspect }) {
+    if (this.approved) {
+      if (motion.turnedBy() < BUMP_ANGLE) return 'ready';
+      this.approved = false; this.okSince = null;
+      return 'bumped';
+    }
+    const problem = !motion.calm(t) ? 'moving'
+      : motion.tilt > TILT_LIMIT ? 'tilted'
+      : motion.pitch > PITCH_LIMIT ? 'pitched'
+      : light < MIN_LIGHT ? 'dark'
+      : checkPlayer(landmarks, aspect, this.hand);
+    if (problem) { this.okSince = null; return problem; }
+    this.okSince ??= t;
+    if (t - this.okSince < HOLD) return 'hold';
+    this.approved = true; motion.resetTurn();
+    return 'ready';
+  }
+}
+
+// ---------- voice ----------
+const voice = {
+  state: null, since: 0, said: null, saidAt: -99,
+  say(text) {
+    if (!window.speechSynthesis) return;
+    speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance(text);
+    u.lang = 'he-IL';
+    speechSynthesis.speak(u);
+  },
+  // Speaks once a message has settled, and repeats an unsolved problem.
+  update(state, t) {
+    if (state !== this.state) { this.state = state; this.since = t; }
+    const now = state === 'ready' || state === 'bumped';
+    if (state === 'hold' || (!now && t - this.since < 1)) return;
+    if (state === this.said && (state === 'ready' || t - this.saidAt < 7)) return;
+    // Let the current sentence finish, unless this one is urgent.
+    if (!now && window.speechSynthesis?.speaking && t - this.saidAt < 4) return;
+    this.said = state; this.saidAt = t;
+    this.say(TEXT[state]);
+  },
+  reset() { this.state = this.said = null; this.saidAt = -99; },
+};
+
+// ---------- app ----------
+const $ = id => document.getElementById(id);
+const video = $('video'), canvas = $('canvas'), ctx = canvas.getContext('2d');
+const lightCanvas = Object.assign(document.createElement('canvas'), { width: 32, height: 32 });
+const lightCtx = lightCanvas.getContext('2d', { willReadFrequently: true });
+const BONES = [[11,13],[13,15],[12,14],[14,16],[11,12],[11,23],[12,24],[23,24],[23,25],[25,27],[24,26],[26,28]];
+let hand = 'right', pose = null, run = null;
+
+function setHand(h) {
+  hand = h;
+  for (const id of ['right', 'left']) $(id).setAttribute('aria-pressed', id === h);
+  const flip = h === 'left';
+  $('phoneSide').setAttribute('transform', flip ? 'matrix(-1 0 0 1 400 0)' : '');
+  $('phoneText').setAttribute('x', flip ? 74 : 326);
+  $('ballDot').setAttribute('cx', flip ? 184 : 216);
+}
+
+async function loadPose() {
+  if (pose) return;
+  const { PoseLandmarker, FilesetResolver } = await import(LIB + '/vision_bundle.mjs');
+  const files = await FilesetResolver.forVisionTasks(LIB + '/wasm');
+  const make = delegate => PoseLandmarker.createFromOptions(files, {
+    baseOptions: { modelAssetPath: MODEL, delegate }, runningMode: 'VIDEO', numPoses: 1 });
+  pose = await make('GPU').catch(() => make('CPU'));
+}
+
+function fail(message) {
+  stop();
+  $('error').textContent = message;
+  $('error').hidden = false;
+}
+
+async function start() {
+  const button = $('start');
+  button.disabled = true; $('error').hidden = true;
+  voice.reset();
+  voice.say('מתחילים');                 // iPhone allows speech only after a tap
+  const session = run = { motion: new PhoneMotion(), gate: new SetupGate(hand), events: 0 };
+  try {
+    // This must be the first thing awaited: iPhone asks only during the tap.
+    if (window.DeviceMotionEvent?.requestPermission) {
+      const answer = await DeviceMotionEvent.requestPermission().catch(() => 'denied');
+      if (answer !== 'granted') return fail('בלי גישה לחיישן התנועה אי אפשר לבדוק שהטלפון יציב. סגור את העמוד, פתח אותו שוב ואשר את הגישה.');
+    }
+    session.onMotion = e => {
+      const r = e.rotationRate, g = e.accelerationIncludingGravity;
+      if (!r || !g || g.x === null || r.alpha === null) return;
+      session.events++;
+      session.motion.add(performance.now() / 1000, [r.alpha, r.beta, r.gamma], [g.x, g.y, g.z]);
+    };
+    addEventListener('devicemotion', session.onMotion);
+
+    button.textContent = 'פותח מצלמה';
+    if (!navigator.mediaDevices) return fail('המצלמה עובדת רק בכתובת שמתחילה ב-https.');
+    session.stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: {
+      facingMode: 'environment', width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 60 } } });
+    video.srcObject = session.stream;
+    await video.play();
+    button.textContent = 'טוען זיהוי גוף';
+    await loadPose();
+    if (!session.events) return fail('הטלפון לא שולח נתוני תנועה. פתח את העמוד בספארי באייפון.');
+    session.lock = await navigator.wakeLock?.request('screen').catch(() => null);
+    $('home').hidden = true; $('live').hidden = false;
+    session.fps = video.srcObject.getVideoTracks()[0].getSettings().frameRate;
+    session.count = 0; session.from = performance.now(); session.ms = 0;
+    requestAnimationFrame(loop);
+  } catch (e) {
+    console.error(e);
+    fail(e.name === 'NotAllowedError' ? 'אין גישה למצלמה. אשר אותה בהגדרות ספארי ונסה שוב.'
+      : e.name === 'NotFoundError' ? 'לא נמצאה מצלמה.'
+      : 'משהו לא נטען: ' + e.message);
+  } finally {
+    button.disabled = false; button.textContent = 'התחל בדיקה';
+  }
+}
+
+function stop() {
+  if (!run) return;
+  removeEventListener('devicemotion', run.onMotion);
+  run.stream?.getTracks().forEach(x => x.stop());
+  run.lock?.release();
+  window.speechSynthesis?.cancel();
+  run = null; video.srcObject = null;
+  $('live').hidden = true; $('home').hidden = false;
+}
+
+function brightness() {
+  lightCtx.drawImage(video, 0, 0, 32, 32);
+  const d = lightCtx.getImageData(0, 0, 32, 32).data;
+  let sum = 0;
+  for (let i = 0; i < d.length; i += 4) sum += .3 * d[i] + .59 * d[i + 1] + .11 * d[i + 2];
+  return sum / 1024;
+}
+
+function drawBody(lm, good) {
+  const w = canvas.width = video.videoWidth, h = canvas.height = video.videoHeight;
+  if (!lm) return;
+  ctx.strokeStyle = good ? '#3ddc84' : '#ffffff';
+  ctx.lineWidth = Math.max(3, h / 200); ctx.lineCap = 'round';
+  ctx.beginPath();
+  for (const [a, b] of BONES) { ctx.moveTo(lm[a].x * w, lm[a].y * h); ctx.lineTo(lm[b].x * w, lm[b].y * h); }
+  ctx.stroke();
+}
+
+let lastFrame = -1;
+function loop() {
+  const s = run;
+  if (!s) return;
+  if (video.currentTime !== lastFrame && video.videoWidth) {
+    lastFrame = video.currentTime;
+    const now = performance.now(), t = now / 1000;
+    const landmarks = pose.detectForVideo(video, now).landmarks[0] || null;
+    s.ms += performance.now() - now; s.count++;
+    const state = s.gate.update({ t, motion: s.motion, light: brightness(), landmarks,
+      aspect: video.videoWidth / video.videoHeight });
+    drawBody(landmarks, state === 'ready' || state === 'hold');
+    $('status').textContent = TEXT[state];
+    $('status').className = state;
+    voice.update(state, t);
+    if (now - s.from > 1000) {
+      $('stats').textContent = `ניתוח: ${Math.round(s.count * 1000 / (now - s.from))} לשנייה, ${Math.round(s.ms / s.count)} מ"ש לפריים. מצלמה: ${Math.round(s.fps || 0)}`;
+      s.count = 0; s.ms = 0; s.from = now;
+    }
+  }
+  requestAnimationFrame(loop);
+}
+
+$('right').onclick = () => setHand('right');
+$('left').onclick = () => setHand('left');
+$('start').onclick = start;
+$('stop').onclick = stop;
+</script>
+</body>
+</html>
