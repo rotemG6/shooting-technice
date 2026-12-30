@@ -25,6 +25,17 @@ p{margin:0}
 #start:disabled{opacity:.6}
 #result{background:#24262d;border-radius:14px;padding:16px;display:grid;gap:10px}
 #result strong{font-size:24px;line-height:1.2}
+#table{display:grid;gap:10px}
+#table[hidden]{display:none}
+table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums;text-align:center}
+th,td{padding:8px 2px;border-bottom:1px solid #43464f;font-weight:400}
+thead th{font-size:13px;line-height:1.2;color:#c9c3b8;vertical-align:bottom}
+tfoot *{font-weight:700;color:#ffb199;border:0}
+#shots td:nth-child(2){padding:4px 2px}
+#shots button{min-height:44px;width:100%;min-width:62px;padding:0 4px;font-size:14px;line-height:1.1;background:#3a3c44}
+#shots .made button{background:var(--ok);color:#fff}
+#shots .missed button{background:var(--ball);color:#fff}
+#shots .not_shot td:not(:nth-child(2)),#shots .not_shot th{opacity:.4;text-decoration:line-through}
 #share{background:var(--line);color:var(--paint);font-weight:700}
 #error{background:#4a1c14;border-radius:12px;padding:12px 14px}
 .small{font-size:14px;color:#c9c3b8}
@@ -75,6 +86,15 @@ p{margin:0}
     <p id="error" role="alert" hidden></p>
     <div id="result" hidden>
       <strong id="count"></strong>
+      <div id="table">
+        <p>לחץ על "סמן" כדי לעבור בין נכנס, החטיא ולא זריקה.</p>
+        <table>
+          <thead><tr><th scope="col">מס׳</th><th scope="col">תוצאה</th><th scope="col">מרפק כפוף</th><th scope="col">מרפק ישר</th><th scope="col">שניות לשחרור</th><th scope="col">גובה היד</th></tr></thead>
+          <tbody id="shots"></tbody>
+          <tfoot id="gap"></tfoot>
+        </table>
+        <p class="small">שניות לשחרור: מהמרפק הכפוף ביותר עד שהיד נפתחת הכי מהר. גובה היד: כמה היא מעל האף, באחוזים מאורך הגב. פער קטן אומר זריקות דומות.</p>
+      </div>
       <p>הקובץ מכיל רק את נקודות הגוף, בלי תמונה. הוא נמחק כשמתחילים בדיקה חדשה.</p>
       <button id="share">שתף קובץ נתונים</button>
     </div>
@@ -102,6 +122,8 @@ const BODY_MIN = .35, BODY_MAX = .75;   // head-to-ankle height / frame height
 const HEADROOM = .22;      // free space above the head
 const SIDE_RATIO = .55;    // shoulder width / torso length; larger = not side-on
 
+const LEG_RATIO = 1.3;     // hip-to-ankle / torso length; smaller = the legs are hidden or guessed
+
 const LIB = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.21';
 const MODEL = 'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/latest/pose_landmarker_lite.task';
 
@@ -114,6 +136,7 @@ const TEXT = {
   dark: 'חשוך מדי, צריך יותר אור',
   no_player: 'לא רואים אותך, היכנס לפריים',
   cut: 'לא רואים את כל הגוף, זוז קצת',
+  no_legs: 'לא רואים את הרגליים, פנה את מה שמסתיר או הרחק את הטלפון',
   far: 'רחוק מדי, התקרב לטלפון',
   close: 'קרוב מדי, התרחק מהטלפון',
   headroom: 'צריך יותר מקום מעל הראש, התרחק קצת',
@@ -138,6 +161,7 @@ function checkPlayer(lm, aspect, hand) {
   if (nose[1] < HEADROOM) return 'headroom';
   const sx = (ls[0] + rs[0]) / 2, sy = (ls[1] + rs[1]) / 2;
   const torso = Math.hypot(sx - (lh[0] + rh[0]) / 2, sy - (lh[1] + rh[1]) / 2);
+  if (torso && (ankle - (lh[1] + rh[1]) / 2) / torso < LEG_RATIO) return 'no_legs';
   if (!torso || Math.abs(ls[0] - rs[0]) / torso > SIDE_RATIO) return 'not_side';
   // A player facing the right edge of the image shows us their right side.
   return (nose[0] > sx ? 'right' : 'left') === hand ? null : 'wrong_side';
@@ -203,18 +227,56 @@ class ShotCounter {
   }
 }
 
+// Arm measurements for each counted shot, from the recorded body points.
+// samples: [seconds, landmarks by index] with x already multiplied by the aspect ratio.
+function measureShots(samples, times, hand) {
+  const [S, E, W] = hand === 'right' ? [12, 14, 16] : [11, 13, 15];
+  const step = .02, SG = [-2, 3, 6, 7, 6, 3, -2];      // even spacing, then light smoothing
+  const at = (k, t) => {
+    let i = 1;
+    while (i < samples.length - 1 && samples[i][0] < t) i++;
+    const [a, b] = [samples[i - 1], samples[i]], f = Math.min(1, Math.max(0, (t - a[0]) / (b[0] - a[0] || 1)));
+    return [0, 1].map(d => a[1][k][d] + (b[1][k][d] - a[1][k][d]) * f);
+  };
+  const smooth = (k, t) => [0, 1].map(d => SG.reduce((sum, c, i) => sum + c * at(k, t + (i - 3) * step)[d], 0) / 21);
+  const elbow = t => {
+    const [s, e, w] = [S, E, W].map(k => smooth(k, t));
+    const a = [s[0] - e[0], s[1] - e[1]], b = [w[0] - e[0], w[1] - e[1]];
+    return Math.acos((a[0] * b[0] + a[1] * b[1]) / (Math.hypot(...a) * Math.hypot(...b))) * 180 / Math.PI;
+  };
+  const mid = (t, a, b) => { const p = smooth(a, t), q = smooth(b, t); return [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2]; };
+  return times.map((shot, n) => {
+    const from = Math.max(samples[0][0], shot - .8, n ? times[n - 1] + .5 : 0), grid = [];
+    for (let t = from; t <= shot + .4; t += step) grid.push({ t, a: elbow(t) });
+    const before = grid.filter(g => g.t <= shot);
+    const set = before.reduce((m, g) => g.a < m.a ? g : m);
+    // Release is taken as the moment the elbow opens fastest; the ball itself is not tracked.
+    let release = set, fastest = -1;
+    for (let i = 1; i < grid.length - 1; i++) {
+      const v = grid[i + 1].a - grid[i - 1].a;
+      if (grid[i].t > set.t && grid[i].t < shot + .15 && v > fastest) { fastest = v; release = grid[i]; }
+    }
+    const after = grid.filter(g => g.t >= release.t);
+    const top = after.reduce((m, g) => Math.min(m, smooth(W, g.t)[1] - smooth(0, g.t)[1]), 9);
+    const sh = mid(set.t, 11, 12), hp = mid(set.t, 23, 24);
+    return { bent: set.a, straight: Math.max(...after.map(g => g.a)), time: release.t - set.t,
+      height: -top / Math.hypot(sh[0] - hp[0], sh[1] - hp[1]) * 100 };
+  });
+}
+
 // Body points only, never the picture. Kept in memory until the player shares them.
 class Recorder {
-  constructor(hand) { this.hand = hand; this.rows = []; this.first = null; }
+  constructor(hand) { this.hand = hand; this.rows = []; this.samples = []; this.first = null; }
   add(t, lm, approved, aspect) {
     if (this.first === null) { if (!approved) return; this.first = t; }
     if (t - this.first > 900) return;                    // 15 minutes at most
+    if (lm) this.samples.push([t, lm.map(p => [p.x * aspect, p.y])]);
     const row = [Math.round((t - this.first) * 1000), +approved, aspect.toFixed(4)];
     if (lm) for (const i of JOINTS) row.push(lm[i].x.toFixed(4), lm[i].y.toFixed(4), lm[i].visibility.toFixed(2));
     this.rows.push(row.join(','));
   }
-  file(shots) {
-    const info = `# hand=${this.hand} shots_ms=${shots.map(t => Math.round((t - this.first) * 1000)).join(' ')}`;
+  file(shots, results) {
+    const info = `# hand=${this.hand} shots_ms=${shots.map(t => Math.round((t - this.first) * 1000)).join(' ')} results=${results.join(' ')}`;
     const head = ['ms', 'approved', 'aspect', ...JOINTS.flatMap(i => [`x${i}`, `y${i}`, `v${i}`])].join(',');
     return new File([[info, head, ...this.rows].join('\n')], 'shots.csv', { type: 'text/csv' });
   }
@@ -250,7 +312,7 @@ const video = $('video'), canvas = $('canvas'), ctx = canvas.getContext('2d');
 const lightCanvas = Object.assign(document.createElement('canvas'), { width: 32, height: 32 });
 const lightCtx = lightCanvas.getContext('2d', { willReadFrequently: true });
 const BONES = [[11,13],[13,15],[12,14],[14,16],[11,12],[11,23],[12,24],[23,24],[23,25],[25,27],[24,26],[26,28]];
-let hand = 'right', facing = 'environment', pose = null, run = null, data = null;
+let hand = 'right', facing = 'environment', pose = null, run = null, done = null;
 
 function setHand(h) {
   hand = h;
@@ -343,11 +405,32 @@ async function start() {
   }
 }
 
+const COLUMNS = [['bent', '°', 0], ['straight', '°', 0], ['time', '', 2], ['height', '%', 0]];
+const RESULTS = { unknown: 'סמן', made: 'נכנס', missed: 'החטיא', not_shot: 'לא זריקה' };
+function showShots() {
+  const { shots, results } = done;
+  $('table').hidden = !shots.length;
+  const show = (v, [, unit, digits]) => v.toFixed(digits) + unit;
+  const cells = list => list.map(c => `<td>${c}</td>`).join('');
+  const real = shots.filter((x, i) => results[i] !== 'not_shot');
+  $('shots').innerHTML = shots.map((x, i) => `<tr class="${results[i]}"><th scope="row">${i + 1}</th>
+    <td><button data-shot="${i}" aria-label="זריקה ${i + 1}: ${RESULTS[results[i]]}">${RESULTS[results[i]]}</button></td>
+    ${cells(COLUMNS.map(c => show(x[c[0]], c)))}</tr>`).join('');
+  $('gap').innerHTML = real.length < 2 ? '' : '<tr><th scope="row" colspan="2">פער</th>' + cells(COLUMNS.map(c => {
+    const all = real.map(x => x[c[0]]);
+    return show(Math.max(...all) - Math.min(...all), c);
+  })) + '</tr>';
+  const made = results.filter(x => x === 'made').length, marked = made + results.filter(x => x === 'missed').length;
+  $('count').textContent = marked ? `נכנסו ${made} מתוך ${marked}` : `ספרתי ${shots.length} זריקות`;
+}
+
 function stop() {
   if (!run) return;
   if (run.rec.rows.length) {
-    data = run.rec.file(run.shots.times);
-    $('count').textContent = `ספרתי ${run.shots.times.length} זריקות`;
+    const { times } = run.shots;
+    done = { rec: run.rec, times, results: times.map(() => 'unknown'),
+      shots: times.length ? measureShots(run.rec.samples, times, hand) : [] };
+    showShots();
     $('result').hidden = false;
   }
   removeEventListener('devicemotion', run.onMotion);
@@ -408,7 +491,16 @@ function loop() {
 $('right').onclick = () => setHand('right');
 $('left').onclick = () => setHand('left');
 $('start').onclick = start;
+$('shots').onclick = e => {
+  const i = e.target.dataset.shot;
+  if (i === undefined) return;
+  const order = Object.keys(RESULTS);
+  done.results[i] = order[(order.indexOf(done.results[i]) + 1) % order.length];
+  showShots();
+  $('shots').querySelector(`[data-shot="${i}"]`).focus();
+};
 $('share').onclick = async () => {
+  const data = done.rec.file(done.times, done.results);
   if (navigator.canShare?.({ files: [data] })) return navigator.share({ files: [data] }).catch(() => {});
   const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(data), download: data.name });
   a.click();
