@@ -31,12 +31,9 @@ table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums;text
 th,td{padding:8px 2px;border-bottom:1px solid #43464f;font-weight:400}
 thead th{font-size:13px;line-height:1.2;color:#c9c3b8;vertical-align:bottom}
 tfoot *{font-weight:700;color:#ffb199;border:0}
-#shots td:nth-child(2){padding:4px 2px}
-#shots button{min-height:44px;width:100%;min-width:62px;padding:0 4px;font-size:14px;line-height:1.1;background:#3a3c44}
-#shots .made button{background:var(--ok);color:#fff}
-#shots .missed button{background:var(--ball);color:#fff}
-#shots .not_shot td:not(:nth-child(2)),#shots .not_shot th{opacity:.4;text-decoration:line-through}
 #share{background:var(--line);color:var(--paint);font-weight:700}
+#trial{display:grid;gap:6px}
+#trial select{font:inherit;color:inherit;background:#2a2c33;border:0;border-radius:14px;min-height:52px;padding:0 14px;width:100%}
 #error{background:#4a1c14;border-radius:12px;padding:12px 14px}
 .small{font-size:14px;color:#c9c3b8}
 
@@ -83,17 +80,26 @@ tfoot *{font-weight:700;color:#ffb199;border:0}
       <button id="right" aria-pressed="true">קולע בימין</button>
       <button id="left" aria-pressed="false">קולע בשמאל</button>
     </div>
+    <label id="trial" hidden>סוג הסבב בניסוי
+      <select id="kind">
+        <option value="1-good">1. טכניקה טובה</option>
+        <option value="2-no-knees">2. כמעט בלי ברכיים</option>
+        <option value="3-pause">3. עצירה בין הרגליים ליד</option>
+        <option value="4-bent-arm">4. יד לא מתיישרת עד הסוף</option>
+        <option value="5-hand-drop">5. הורדת היד מיד אחרי השחרור</option>
+        <option value="6-drift">6. נחיתה קדימה או נטייה אחורה</option>
+      </select>
+    </label>
     <p id="error" role="alert" hidden></p>
     <div id="result" hidden>
       <strong id="count"></strong>
       <div id="table">
-        <p>לחץ על "סמן" כדי לעבור בין נכנס, החטיא ולא זריקה.</p>
         <table>
-          <thead><tr><th scope="col">מס׳</th><th scope="col">תוצאה</th><th scope="col">מרפק כפוף</th><th scope="col">מרפק ישר</th><th scope="col">שניות לשחרור</th><th scope="col">גובה היד</th></tr></thead>
+          <thead><tr><th scope="col">מס׳</th><th scope="col">כיפוף ברך</th><th scope="col">כיפוף מרפק</th><th scope="col">שניות לשחרור</th><th scope="col">גובה היד</th></tr></thead>
           <tbody id="shots"></tbody>
           <tfoot id="gap"></tfoot>
         </table>
-        <p class="small">שניות לשחרור: מהמרפק הכפוף ביותר עד שהיד נפתחת הכי מהר. גובה היד: כמה היא מעל האף, באחוזים מאורך הגב. פער קטן אומר זריקות דומות.</p>
+        <p class="small">כיפוף: הזווית ברגע הכפוף ביותר, ומספר קטן אומר כפוף יותר. שניות לשחרור: מהברך הכפופה ביותר עד השחרור. גובה היד: כמה היא מעל האף, באחוזים מאורך הגב. פער קטן אומר זריקות דומות.</p>
       </div>
       <p>הקובץ מכיל רק את נקודות הגוף, בלי תמונה. הוא נמחק כשמתחילים בדיקה חדשה.</p>
       <button id="share">שתף קובץ נתונים</button>
@@ -122,6 +128,7 @@ const BODY_MIN = .35, BODY_MAX = .75;   // head-to-ankle height / frame height
 const HEADROOM = .22;      // free space above the head
 const SIDE_RATIO = .55;    // shoulder width / torso length; larger = not side-on
 
+const STEADY = .8;         // seconds of steady tracking needed before a shot can count
 const LEG_RATIO = 1.3;     // hip-to-ankle / torso length; smaller = the legs are hidden or guessed
 
 const LIB = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.21';
@@ -211,9 +218,23 @@ class SetupGate {
 // First, rough shot detection. A shot = the shooting wrist rises from below the
 // shoulder to above the head with a nearly straight elbow. To be tuned on real data.
 class ShotCounter {
-  constructor(hand) { this.ids = hand === 'right' ? [12, 14, 16] : [11, 13, 15]; this.armed = false; this.times = []; }
+  constructor(hand) { this.ids = hand === 'right' ? [12, 14, 16] : [11, 13, 15]; this.armed = false; this.times = []; this.since = null; this.last = null; }
+  // While a player walks out of or into the picture the model guesses, and its
+  // guesses can look like a shot. Count only after steady tracking of the whole body.
+  steady(t, lm, aspect) {
+    const hip = lm && [(lm[23].x + lm[24].x) / 2 * aspect, (lm[23].y + lm[24].y) / 2];
+    const torso = lm && Math.hypot(hip[0] - (lm[11].x + lm[12].x) / 2 * aspect, hip[1] - (lm[11].y + lm[12].y) / 2);
+    const inside = lm && [0, 11, 12, 23, 24, 27, 28].every(i => lm[i].x > .03 && lm[i].x < .97 && lm[i].y > .01 && lm[i].y < .99);
+    const l = this.last;
+    const jumped = !l || t - l.t > .25 || (lm && Math.hypot(hip[0] - l.hip[0], hip[1] - l.hip[1]) > .5 * l.torso);
+    if (!inside || jumped) { this.since = null; this.armed = false; }
+    this.last = lm ? { t, hip, torso } : null;
+    if (!inside) return false;
+    this.since ??= t;
+    return t - this.since >= STEADY;
+  }
   add(t, lm, aspect) {
-    if (!lm) return false;
+    if (!this.steady(t, lm, aspect)) return false;
     const [s, e, w] = this.ids.map(i => [lm[i].x * aspect, lm[i].y]);
     if (lm[this.ids[2]].visibility < .4) return false;
     if (w[1] > s[1]) this.armed = true;
@@ -227,46 +248,47 @@ class ShotCounter {
   }
 }
 
-// Arm measurements for each counted shot, from the recorded body points.
+// Measurements for each counted shot, from the recorded body points.
 // samples: [seconds, landmarks by index] with x already multiplied by the aspect ratio.
 function measureShots(samples, times, hand) {
-  const [S, E, W] = hand === 'right' ? [12, 14, 16] : [11, 13, 15];
+  const [S, E, W, H, K, A] = hand === 'right' ? [12, 14, 16, 24, 26, 28] : [11, 13, 15, 23, 25, 27];
   const step = .02, SG = [-2, 3, 6, 7, 6, 3, -2];      // even spacing, then light smoothing
-  const at = (k, t) => {
-    let i = 1;
-    while (i < samples.length - 1 && samples[i][0] < t) i++;
-    const [a, b] = [samples[i - 1], samples[i]], f = Math.min(1, Math.max(0, (t - a[0]) / (b[0] - a[0] || 1)));
-    return [0, 1].map(d => a[1][k][d] + (b[1][k][d] - a[1][k][d]) * f);
-  };
-  const smooth = (k, t) => [0, 1].map(d => SG.reduce((sum, c, i) => sum + c * at(k, t + (i - 3) * step)[d], 0) / 21);
-  const elbow = t => {
-    const [s, e, w] = [S, E, W].map(k => smooth(k, t));
-    const a = [s[0] - e[0], s[1] - e[1]], b = [w[0] - e[0], w[1] - e[1]];
-    return Math.acos((a[0] * b[0] + a[1] * b[1]) / (Math.hypot(...a) * Math.hypot(...b))) * 180 / Math.PI;
-  };
-  const mid = (t, a, b) => { const p = smooth(a, t), q = smooth(b, t); return [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2]; };
   return times.map((shot, n) => {
-    const from = Math.max(samples[0][0], shot - .8, n ? times[n - 1] + .5 : 0), grid = [];
-    for (let t = from; t <= shot + .4; t += step) grid.push({ t, a: elbow(t) });
+    const near = samples.filter(x => x[0] > shot - 1.5 && x[0] < shot + 1);
+    const at = (k, t) => {
+      let i = 1;
+      while (i < near.length - 1 && near[i][0] < t) i++;
+      const [a, b] = [near[i - 1], near[i]], f = Math.min(1, Math.max(0, (t - a[0]) / (b[0] - a[0] || 1)));
+      return [0, 1].map(d => a[1][k][d] + (b[1][k][d] - a[1][k][d]) * f);
+    };
+    const smooth = (k, t) => [0, 1].map(d => SG.reduce((sum, c, i) => sum + c * at(k, t + (i - 3) * step)[d], 0) / 21);
+    const angle = (t, ...ids) => {
+      const [p, q, r] = ids.map(k => smooth(k, t));
+      const a = [p[0] - q[0], p[1] - q[1]], b = [r[0] - q[0], r[1] - q[1]];
+      return Math.acos((a[0] * b[0] + a[1] * b[1]) / (Math.hypot(...a) * Math.hypot(...b))) * 180 / Math.PI;
+    };
+    const mid = (t, a, b) => { const p = smooth(a, t), q = smooth(b, t); return [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2]; };
+    const from = Math.max(near[0][0], shot - .8, n ? times[n - 1] + .5 : 0), grid = [];
+    for (let t = from; t <= shot + .4; t += step) grid.push({ t, arm: angle(t, S, E, W), knee: angle(t, H, K, A) });
     const before = grid.filter(g => g.t <= shot);
-    const set = before.reduce((m, g) => g.a < m.a ? g : m);
+    const set = before.reduce((m, g) => g.arm < m.arm ? g : m);
+    const low = before.reduce((m, g) => g.knee < m.knee ? g : m);
     // Release is taken as the moment the elbow opens fastest; the ball itself is not tracked.
     let release = set, fastest = -1;
     for (let i = 1; i < grid.length - 1; i++) {
-      const v = grid[i + 1].a - grid[i - 1].a;
+      const v = grid[i + 1].arm - grid[i - 1].arm;
       if (grid[i].t > set.t && grid[i].t < shot + .15 && v > fastest) { fastest = v; release = grid[i]; }
     }
-    const after = grid.filter(g => g.t >= release.t);
-    const top = after.reduce((m, g) => Math.min(m, smooth(W, g.t)[1] - smooth(0, g.t)[1]), 9);
+    const top = grid.filter(g => g.t >= release.t).reduce((m, g) => Math.min(m, smooth(W, g.t)[1] - smooth(0, g.t)[1]), 9);
     const sh = mid(set.t, 11, 12), hp = mid(set.t, 23, 24);
-    return { bent: set.a, straight: Math.max(...after.map(g => g.a)), time: release.t - set.t,
+    return { knee: low.knee, arm: set.arm, time: release.t - low.t,
       height: -top / Math.hypot(sh[0] - hp[0], sh[1] - hp[1]) * 100 };
   });
 }
 
 // Body points only, never the picture. Kept in memory until the player shares them.
 class Recorder {
-  constructor(hand) { this.hand = hand; this.rows = []; this.samples = []; this.first = null; }
+  constructor(hand, name) { this.hand = hand; this.name = name; this.rows = []; this.samples = []; this.first = null; }
   add(t, lm, approved, aspect) {
     if (this.first === null) { if (!approved) return; this.first = t; }
     if (t - this.first > 900) return;                    // 15 minutes at most
@@ -275,10 +297,10 @@ class Recorder {
     if (lm) for (const i of JOINTS) row.push(lm[i].x.toFixed(4), lm[i].y.toFixed(4), lm[i].visibility.toFixed(2));
     this.rows.push(row.join(','));
   }
-  file(shots, results) {
-    const info = `# hand=${this.hand} shots_ms=${shots.map(t => Math.round((t - this.first) * 1000)).join(' ')} results=${results.join(' ')}`;
+  file(shots) {
+    const info = `# hand=${this.hand} round=${this.name} shots_ms=${shots.map(t => Math.round((t - this.first) * 1000)).join(' ')}`;
     const head = ['ms', 'approved', 'aspect', ...JOINTS.flatMap(i => [`x${i}`, `y${i}`, `v${i}`])].join(',');
-    return new File([[info, head, ...this.rows].join('\n')], 'shots.csv', { type: 'text/csv' });
+    return new File([[info, head, ...this.rows].join('\n')], this.name + '.csv', { type: 'text/csv' });
   }
 }
 
@@ -370,7 +392,7 @@ async function start() {
   button.disabled = true; $('error').hidden = $('result').hidden = true;
   voice.reset();
   voice.say('מתחילים');                 // iPhone allows speech only after a tap
-  const session = run = { motion: new PhoneMotion(), gate: new SetupGate(hand), shots: new ShotCounter(hand), rec: new Recorder(hand), events: 0 };
+  const session = run = { motion: new PhoneMotion(), gate: new SetupGate(hand), shots: new ShotCounter(hand), rec: new Recorder(hand, trial ? $('kind').value : 'shots'), events: 0 };
   try {
     // This must be the first thing awaited: iPhone asks only during the tap.
     if (window.DeviceMotionEvent?.requestPermission) {
@@ -405,30 +427,25 @@ async function start() {
   }
 }
 
-const COLUMNS = [['bent', '°', 0], ['straight', '°', 0], ['time', '', 2], ['height', '%', 0]];
-const RESULTS = { unknown: 'סמן', made: 'נכנס', missed: 'החטיא', not_shot: 'לא זריקה' };
+const COLUMNS = [['knee', '°', 0], ['arm', '°', 0], ['time', '', 2], ['height', '%', 0]];
 function showShots() {
-  const { shots, results } = done;
+  const { shots } = done;
   $('table').hidden = !shots.length;
   const show = (v, [, unit, digits]) => v.toFixed(digits) + unit;
-  const cells = list => list.map(c => `<td>${c}</td>`).join('');
-  const real = shots.filter((x, i) => results[i] !== 'not_shot');
-  $('shots').innerHTML = shots.map((x, i) => `<tr class="${results[i]}"><th scope="row">${i + 1}</th>
-    <td><button data-shot="${i}" aria-label="זריקה ${i + 1}: ${RESULTS[results[i]]}">${RESULTS[results[i]]}</button></td>
-    ${cells(COLUMNS.map(c => show(x[c[0]], c)))}</tr>`).join('');
-  $('gap').innerHTML = real.length < 2 ? '' : '<tr><th scope="row" colspan="2">פער</th>' + cells(COLUMNS.map(c => {
-    const all = real.map(x => x[c[0]]);
+  const row = (name, values) => `<tr><th scope="row">${name}</th>${values.map(v => `<td>${v}</td>`).join('')}</tr>`;
+  $('shots').innerHTML = shots.map((x, i) => row(i + 1, COLUMNS.map(c => show(x[c[0]], c)))).join('');
+  $('gap').innerHTML = shots.length < 2 ? '' : row('פער', COLUMNS.map(c => {
+    const all = shots.map(x => x[c[0]]);
     return show(Math.max(...all) - Math.min(...all), c);
-  })) + '</tr>';
-  const made = results.filter(x => x === 'made').length, marked = made + results.filter(x => x === 'missed').length;
-  $('count').textContent = marked ? `נכנסו ${made} מתוך ${marked}` : `ספרתי ${shots.length} זריקות`;
+  }));
+  $('count').textContent = `ספרתי ${shots.length} זריקות` + (trial ? ` בסבב ${done.rec.name[0]}` : '');
 }
 
 function stop() {
   if (!run) return;
   if (run.rec.rows.length) {
     const { times } = run.shots;
-    done = { rec: run.rec, times, results: times.map(() => 'unknown'),
+    done = { rec: run.rec, times,
       shots: times.length ? measureShots(run.rec.samples, times, hand) : [] };
     showShots();
     $('result').hidden = false;
@@ -488,19 +505,14 @@ function loop() {
   }
 }
 
+// Opening the page with #test at the end of the address adds the trial picker.
+const trial = location.hash === '#test';
+$('trial').hidden = !trial;
 $('right').onclick = () => setHand('right');
 $('left').onclick = () => setHand('left');
 $('start').onclick = start;
-$('shots').onclick = e => {
-  const i = e.target.dataset.shot;
-  if (i === undefined) return;
-  const order = Object.keys(RESULTS);
-  done.results[i] = order[(order.indexOf(done.results[i]) + 1) % order.length];
-  showShots();
-  $('shots').querySelector(`[data-shot="${i}"]`).focus();
-};
 $('share').onclick = async () => {
-  const data = done.rec.file(done.times, done.results);
+  const data = done.rec.file(done.times);
   if (navigator.canShare?.({ files: [data] })) return navigator.share({ files: [data] }).catch(() => {});
   const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(data), download: data.name });
   a.click();
