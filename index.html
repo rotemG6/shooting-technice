@@ -25,6 +25,10 @@ p{margin:0}
 #start:disabled{opacity:.6}
 #result{background:#24262d;border-radius:14px;padding:16px;display:grid;gap:10px}
 #result strong{font-size:24px;line-height:1.2}
+#tips{display:grid;gap:8px;font-size:18px;line-height:1.4}
+#tips p:empty{display:none}
+#good{background:#1c5a38;border-radius:12px;padding:12px 14px}
+#fix{background:var(--line);color:var(--paint);border-radius:12px;padding:12px 14px;font-weight:700}
 #table{display:grid;gap:10px}
 #table[hidden]{display:none}
 table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums;text-align:center}
@@ -93,13 +97,18 @@ tfoot *{font-weight:700;color:#ffb199;border:0}
     <p id="error" role="alert" hidden></p>
     <div id="result" hidden>
       <strong id="count"></strong>
+      <div id="tips">
+        <p id="good"></p>
+        <p id="fix"></p>
+        <p id="drill"></p>
+      </div>
       <div id="table">
         <table>
-          <thead><tr><th scope="col">מס׳</th><th scope="col">כיפוף ברך</th><th scope="col">כיפוף מרפק</th><th scope="col">שניות לשחרור</th><th scope="col">גובה היד</th></tr></thead>
+          <thead><tr><th scope="col">מס׳</th><th scope="col">ברך</th><th scope="col">רצף</th><th scope="col">יד ישרה</th><th scope="col">יד למעלה</th><th scope="col">נחיתה</th></tr></thead>
           <tbody id="shots"></tbody>
           <tfoot id="gap"></tfoot>
         </table>
-        <p class="small">כיפוף: הזווית ברגע הכפוף ביותר, ומספר קטן אומר כפוף יותר. שניות לשחרור: מהברך הכפופה ביותר עד השחרור. גובה היד: כמה היא מעל האף, באחוזים מאורך הגב. פער קטן אומר זריקות דומות.</p>
+        <p class="small">ברך ויד ישרה במעלות. רצף: שניות מהכיפוף עד השחרור. יד למעלה: שניות אחרי השחרור. נחיתה: כמה זזת קדימה, באורכי גב.</p>
       </div>
       <p>הקובץ מכיל רק את נקודות הגוף, בלי תמונה. הוא נמחק כשמתחילים בדיקה חדשה.</p>
       <button id="share">שתף קובץ נתונים</button>
@@ -218,7 +227,7 @@ class SetupGate {
 // First, rough shot detection. A shot = the shooting wrist rises from below the
 // shoulder to above the head with a nearly straight elbow. To be tuned on real data.
 class ShotCounter {
-  constructor(hand) { this.ids = hand === 'right' ? [12, 14, 16] : [11, 13, 15]; this.armed = false; this.times = []; this.since = null; this.last = null; }
+  constructor(hand) { this.ids = hand === 'right' ? [12, 14, 16] : [11, 13, 15]; this.armed = false; this.times = []; this.since = null; this.last = null; this.restart(); }
   // While a player walks out of or into the picture the model guesses, and its
   // guesses can look like a shot. Count only after steady tracking of the whole body.
   steady(t, lm, aspect) {
@@ -233,14 +242,24 @@ class ShotCounter {
     this.since ??= t;
     return t - this.since >= STEADY;
   }
+  // Call when the phone is approved again: the player's size in the picture may differ.
+  restart() { this.sizes = []; this.recent = []; this.armed = false; }
   add(t, lm, aspect) {
-    if (!this.steady(t, lm, aspect)) return false;
+    const steady = this.steady(t, lm, aspect);
+    if (lm && this.sizes.length < 25) this.sizes.push(this.last.torso);
+    if (!steady) { this.recent = []; return false; }
+    const size = [...this.sizes].sort((a, b) => a - b)[this.sizes.length >> 1];
     const [s, e, w] = this.ids.map(i => [lm[i].x * aspect, lm[i].y]);
     if (lm[this.ids[2]].visibility < .4) return false;
     if (w[1] > s[1]) this.armed = true;
     const a = [s[0] - e[0], s[1] - e[1]], b = [w[0] - e[0], w[1] - e[1]];
     const angle = Math.acos((a[0] * b[0] + a[1] * b[1]) / (Math.hypot(...a) * Math.hypot(...b) || 1)) * 180 / Math.PI;
-    if (!this.armed || w[1] > lm[0].y || angle < 145) return false;
+    this.recent = this.recent.filter(x => t - x[0] < .9);
+    this.recent.push([t, angle]);
+    const bent = Math.min(...this.recent.map(x => x[1]));
+    // Fetching the ball turns the player or takes them far away, so the torso looks shorter.
+    const atSpot = this.last.torso > .85 * size;
+    if (!this.armed || !atSpot || lm[0].y - w[1] < .3 * size || bent < 30 || bent > 95 || angle < bent + 20) return false;
     this.armed = false;
     if (this.times.length && t - this.times.at(-1) < 1) return false;
     this.times.push(t);
@@ -248,13 +267,17 @@ class ShotCounter {
   }
 }
 
+const median = list => { const x = [...list].sort((a, b) => a - b), n = x.length >> 1; return x.length % 2 ? x[n] : (x[n - 1] + x[n]) / 2; };
+
 // Measurements for each counted shot, from the recorded body points.
 // samples: [seconds, landmarks by index] with x already multiplied by the aspect ratio.
 function measureShots(samples, times, hand) {
   const [S, E, W, H, K, A] = hand === 'right' ? [12, 14, 16, 24, 26, 28] : [11, 13, 15, 23, 25, 27];
   const step = .02, SG = [-2, 3, 6, 7, 6, 3, -2];      // even spacing, then light smoothing
-  return times.map((shot, n) => {
-    const near = samples.filter(x => x[0] > shot - 1.5 && x[0] < shot + 1);
+  const size = median(samples.slice(0, 25).map(([, p]) =>
+    Math.hypot((p[11][0] + p[12][0] - p[23][0] - p[24][0]) / 2, (p[11][1] + p[12][1] - p[23][1] - p[24][1]) / 2)));
+  return times.map(shot => {
+    const near = samples.filter(x => x[0] > shot - 2.5 && x[0] < shot + 2);
     const at = (k, t) => {
       let i = 1;
       while (i < near.length - 1 && near[i][0] < t) i++;
@@ -267,23 +290,56 @@ function measureShots(samples, times, hand) {
       const a = [p[0] - q[0], p[1] - q[1]], b = [r[0] - q[0], r[1] - q[1]];
       return Math.acos((a[0] * b[0] + a[1] * b[1]) / (Math.hypot(...a) * Math.hypot(...b))) * 180 / Math.PI;
     };
-    const mid = (t, a, b) => { const p = smooth(a, t), q = smooth(b, t); return [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2]; };
-    const from = Math.max(near[0][0], shot - .8, n ? times[n - 1] + .5 : 0), grid = [];
-    for (let t = from; t <= shot + .4; t += step) grid.push({ t, arm: angle(t, S, E, W), knee: angle(t, H, K, A) });
-    const before = grid.filter(g => g.t <= shot);
-    const set = before.reduce((m, g) => g.arm < m.arm ? g : m);
-    const low = before.reduce((m, g) => g.knee < m.knee ? g : m);
+    const grid = [];
+    for (let i = -100; i <= 75; i++) {
+      const t = shot + i * step;
+      if (t >= near[0][0] && t <= near.at(-1)[0]) grid.push({ t, arm: angle(t, S, E, W), knee: angle(t, H, K, A),
+        up: (smooth(0, t)[1] - smooth(W, t)[1]) / size });
+    }
+    const during = (a, b) => grid.filter(g => g.t >= a && g.t <= b);
+    const set = during(shot - .8, shot).reduce((m, g) => g.arm < m.arm ? g : m);
     // Release is taken as the moment the elbow opens fastest; the ball itself is not tracked.
+    // It must come before the hand peaks: lowering a bent arm also opens the elbow.
+    const peak = during(set.t, shot + .4).reduce((m, g) => g.up > m.up ? g : m);
     let release = set, fastest = -1;
     for (let i = 1; i < grid.length - 1; i++) {
       const v = grid[i + 1].arm - grid[i - 1].arm;
-      if (grid[i].t > set.t && grid[i].t < shot + .15 && v > fastest) { fastest = v; release = grid[i]; }
+      if (grid[i].t > set.t && grid[i].t <= peak.t && v > fastest) { fastest = v; release = grid[i]; }
     }
-    const top = grid.filter(g => g.t >= release.t).reduce((m, g) => Math.min(m, smooth(W, g.t)[1] - smooth(0, g.t)[1]), 9);
-    const sh = mid(set.t, 11, 12), hp = mid(set.t, 23, 24);
-    return { knee: low.knee, arm: set.arm, time: release.t - low.t,
-      height: -top / Math.hypot(sh[0] - hp[0], sh[1] - hp[1]) * 100 };
+    // A knee under 50 degrees while shooting is a tracking error, not a bend.
+    const knees = during(release.t - 1.4, release.t).filter(g => g.knee > 50);
+    const low = knees.length ? knees.reduce((m, g) => g.knee < m.knee ? g : m) : release;
+    const top = during(release.t, release.t + .4).reduce((m, g) => g.up > m.up ? g : m);
+    const dropped = grid.find(g => g.t > top.t && g.up < top.up - .25);
+    const feet = t => median([-2, -1, 0, 1, 2].map(i => (smooth(27, t + i * .04)[0] + smooth(28, t + i * .04)[0]) / 2));
+    const facing = Math.sign(smooth(0, release.t)[0] - (smooth(11, release.t)[0] + smooth(12, release.t)[0]) / 2) || 1;
+    return { knee: low.knee, arm: set.arm, straight: Math.max(...during(release.t, release.t + .24).map(g => g.arm)),
+      time: release.t - low.t, hold: (dropped || grid.at(-1)).t - release.t,
+      drift: facing * (feet(release.t + .8) - feet(low.t - .2)) / size };
   });
+}
+
+// The basics, most important first. The limits come from one player's trial rounds
+// (good form against deliberate mistakes) and still need a coach and young players.
+const BASICS = [
+  { bad: m => m.knee > 120, good: 'כופפת ברכיים ונתת לרגליים לעבוד', fix: 'כופף יותר ברכיים. הכוח מגיע מהרגליים',
+    drill: '5 זריקות קרוב לסל: רד, הרגש את הרגליים, וזרוק' },
+  { bad: m => m.time > .55, good: 'זרקת בתנועה אחת רציפה', fix: 'בלי לעצור באמצע. הרגליים והיד עובדות יחד',
+    drill: '5 זריקות קרוב לסל: כשהרגליים מתיישרות, הכדור כבר עולה' },
+  { bad: m => m.straight < 160, good: 'יישרת את היד עד הסוף', fix: 'יישר את היד עד הסוף, גבוה למעלה',
+    drill: '5 זריקות קרוב לסל: סיים כל אחת עם יד ישרה לגמרי' },
+  { bad: m => m.hold < .28, good: 'השארת את היד למעלה אחרי הזריקה', fix: 'תשאיר את היד למעלה אחרי הזריקה',
+    drill: '5 זריקות: היד נשארת למעלה עד שהכדור מגיע לסל' },
+  { bad: m => m.drift > 1.35, good: 'נחתת יציב', fix: 'תנחת כמעט באותו מקום שקפצת ממנו',
+    drill: '5 זריקות מעל קו: קפוץ ונחת קרוב לקו' },
+];
+// Judged on the middle value of the round, so one odd shot changes nothing.
+function feedback(shots) {
+  if (shots.length < 3) return null;
+  const m = Object.fromEntries(Object.keys(shots[0]).map(k => [k, median(shots.map(x => x[k]))]));
+  const fix = BASICS.find(b => b.bad(m));
+  const good = BASICS.find(b => !b.bad(m));
+  return { good: good?.good, fix: fix?.fix, drill: fix?.drill };
 }
 
 // Body points only, never the picture. Kept in memory until the player shares them.
@@ -427,10 +483,14 @@ async function start() {
   }
 }
 
-const COLUMNS = [['knee', '°', 0], ['arm', '°', 0], ['time', '', 2], ['height', '%', 0]];
+const COLUMNS = [['knee', '°', 0], ['time', '', 2], ['straight', '°', 0], ['hold', '', 2], ['drift', '', 1]];
 function showShots() {
   const { shots } = done;
-  $('table').hidden = !shots.length;
+  const tip = feedback(shots);
+  $('good').textContent = !tip ? 'צריך לפחות 3 זריקות כדי לתת משוב.' : tip.good ? 'טוב: ' + tip.good + '.' : '';
+  $('fix').textContent = !tip ? '' : tip.fix ? 'לתקן: ' + tip.fix + '.' : 'כל מה שבדקנו נראה טוב. המשך ככה!';
+  $('drill').textContent = tip?.drill ? 'תרגיל: ' + tip.drill + '.' : '';
+  $('table').hidden = !trial || !shots.length;
   const show = (v, [, unit, digits]) => v.toFixed(digits) + unit;
   const row = (name, values) => `<tr><th scope="row">${name}</th>${values.map(v => `<td>${v}</td>`).join('')}</tr>`;
   $('shots').innerHTML = shots.map((x, i) => row(i + 1, COLUMNS.map(c => show(x[c[0]], c)))).join('');
@@ -493,7 +553,7 @@ function loop() {
     if (state === 'ready') {
       s.readyAt ??= t;
       if (s.shots.add(t, landmarks, video.videoWidth / video.videoHeight)) voice.say(String(s.shots.times.length));
-    } else { s.readyAt = null; s.shots.armed = false; }
+    } else { s.readyAt = null; s.shots.restart(); }
     const counting = state === 'ready' && (s.shots.times.length || t - s.readyAt > 4);
     $('status').textContent = counting ? `זריקות: ${s.shots.times.length}` : TEXT[state];
     $('status').className = state;
