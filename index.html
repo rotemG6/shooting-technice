@@ -29,13 +29,16 @@ p{margin:0}
 #tips p:empty{display:none}
 #good{background:#1c5a38;border-radius:12px;padding:12px 14px}
 #fix{background:var(--line);color:var(--paint);border-radius:12px;padding:12px 14px;font-weight:700}
+#report,#raw{display:grid;gap:8px}
+#report input{font:inherit;color:inherit;background:#15161a;border:2px solid #6b6e78;border-radius:12px;min-height:48px;padding:0 14px;width:100%}
+#send{background:var(--ball);color:#fff;font-weight:700}
 #table{display:grid;gap:10px}
 #table[hidden]{display:none}
 table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums;text-align:center}
 th,td{padding:8px 2px;border-bottom:1px solid #43464f;font-weight:400}
 thead th{font-size:13px;line-height:1.2;color:#c9c3b8;vertical-align:bottom}
 tfoot *{font-weight:700;color:#ffb199;border:0}
-#share{background:var(--line);color:var(--paint);font-weight:700}
+#share{background:#3a3c44}
 #trial{display:grid;gap:6px}
 #trial select{font:inherit;color:inherit;background:#2a2c33;border:0;border-radius:14px;min-height:52px;padding:0 14px;width:100%}
 #error{background:#4a1c14;border-radius:12px;padding:12px 14px}
@@ -74,18 +77,23 @@ tfoot *{font-weight:700;color:#ffb199;border:0}
     <circle cx="200" cy="178" r="12" fill="#8a5a3a"/>
     <circle id="ballDot" cx="216" cy="158" r="10" fill="#d9482b"/>
     <g fill="#15161a" font-size="17" font-weight="700" text-anchor="middle">
-      <text x="200" y="216">אתה</text><text id="phoneText" x="326" y="222">הטלפון</text>
+      <text x="200" y="216" data-f="את">אתה</text><text id="phoneText" x="326" y="222">הטלפון</text>
     </g>
   </svg>
   <main>
-    <h1>שים את הטלפון, והוא יגיד לך מתי להתחיל</h1>
-    <p>הנח אותו לאורך על משהו יציב, 3 עד 4 מטרים ממך, מהצד של היד הקולעת. המצלמה פונה אליך, ואפשר להחליף בין אחורית לקדמית במסך הבדיקה.</p>
+    <h1 data-f="שימי את הטלפון, והוא יגיד לך מתי להתחיל">שים את הטלפון, והוא יגיד לך מתי להתחיל</h1>
+    <p data-f="הניחי אותו לאורך על משהו יציב, 3 עד 4 מטרים ממך, מהצד של היד הקולעת. המצלמה פונה אליך, ואפשר להחליף בין אחורית לקדמית במסך הבדיקה.">הנח אותו לאורך על משהו יציב, 3 עד 4 מטרים ממך, מהצד של היד הקולעת. המצלמה פונה אליך, ואפשר להחליף בין אחורית לקדמית במסך הבדיקה.</p>
+    <div class="hands" role="group" aria-label="שחקן או שחקנית">
+      <button id="boy" aria-pressed="true">שחקן</button>
+      <button id="girl" aria-pressed="false">שחקנית</button>
+    </div>
     <div class="hands" role="group" aria-label="יד קולעת">
-      <button id="right" aria-pressed="true">קולע בימין</button>
-      <button id="left" aria-pressed="false">קולע בשמאל</button>
+      <button id="right" aria-pressed="true" data-f="קולעת בימין">קולע בימין</button>
+      <button id="left" aria-pressed="false" data-f="קולעת בשמאל">קולע בשמאל</button>
     </div>
     <label id="trial" hidden>סוג הסבב בניסוי
       <select id="kind">
+        <option value="shots">סבב רגיל</option>
         <option value="1-good">1. טכניקה טובה</option>
         <option value="2-no-knees">2. כמעט בלי ברכיים</option>
         <option value="3-pause">3. עצירה בין הרגליים ליד</option>
@@ -102,6 +110,11 @@ tfoot *{font-weight:700;color:#ffb199;border:0}
         <p id="fix"></p>
         <p id="drill"></p>
       </div>
+      <div id="report">
+        <label for="player" data-f="שם השחקנית בדו&quot;ח">שם השחקן בדו"ח</label>
+        <input id="player" maxlength="24" autocomplete="off" placeholder="אפשר להשאיר ריק">
+        <button id="send" data-f="שלחי דו&quot;ח">שלח דו"ח</button>
+      </div>
       <div id="table">
         <table>
           <thead><tr><th scope="col">מס׳</th><th scope="col">ברך</th><th scope="col">רצף</th><th scope="col">יד ישרה</th><th scope="col">יד למעלה</th><th scope="col">נחיתה</th></tr></thead>
@@ -110,11 +123,13 @@ tfoot *{font-weight:700;color:#ffb199;border:0}
         </table>
         <p class="small">ברך ויד ישרה במעלות. רצף: שניות מהכיפוף עד השחרור. יד למעלה: שניות אחרי השחרור. נחיתה: כמה זזת קדימה, באורכי גב.</p>
       </div>
-      <p>הקובץ מכיל רק את נקודות הגוף, בלי תמונה. הוא נמחק כשמתחילים בדיקה חדשה.</p>
-      <button id="share">שתף קובץ נתונים</button>
+      <div id="raw">
+        <p>הקובץ מכיל רק את נקודות הגוף, בלי תמונה. הוא נמחק כשמתחילים בדיקה חדשה.</p>
+        <button id="share">שתף קובץ נתונים</button>
+      </div>
     </div>
-    <button id="start">התחל בדיקה</button>
-    <p class="small">הגבר את עוצמת הקול, ההנחיות מושמעות בקול. הווידאו מנותח בטלפון ולא נשמר. נקודות הגוף יוצאות מהטלפון רק אם תשתף את הקובץ.</p>
+    <button id="start" data-f="התחילי בדיקה">התחל בדיקה</button>
+    <p class="small" data-f="הגבירי את עוצמת הקול, ההנחיות מושמעות בקול. הווידאו מנותח בטלפון ולא נשמר. שום דבר לא יוצא מהטלפון אלא אם תבחרי לשלוח.">הגבר את עוצמת הקול, ההנחיות מושמעות בקול. הווידאו מנותח בטלפון ולא נשמר. שום דבר לא יוצא מהטלפון אלא אם תבחר לשלוח.</p>
   </main>
 </section>
 
@@ -122,7 +137,7 @@ tfoot *{font-weight:700;color:#ffb199;border:0}
   <video id="video" playsinline muted></video>
   <canvas id="canvas"></canvas>
   <div id="status" role="status"></div>
-  <div id="bar"><span id="stats"></span><div><button id="flip">החלף מצלמה</button><button id="stop">סיום</button></div></div>
+  <div id="bar"><span id="stats"></span><div><button id="flip" data-f="החליפי מצלמה">החלף מצלמה</button><button id="stop">סיום</button></div></div>
 </section>
 
 <script type="module">
@@ -146,18 +161,18 @@ const MODEL = 'https://storage.googleapis.com/mediapipe-models/pose_landmarker/p
 const JOINTS = [0, 11, 12, 13, 14, 15, 16, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32];
 
 const TEXT = {
-  moving: 'הטלפון זז, הנח אותו על משהו יציב',
-  tilted: 'הטלפון עקום, יישר אותו',
-  pitched: 'הטלפון נוטה מדי, העמד אותו זקוף',
+  moving: 'הטלפון זז, {הנח|הניחי} אותו על משהו יציב',
+  tilted: 'הטלפון עקום, {יישר|יישרי} אותו',
+  pitched: 'הטלפון נוטה מדי, {העמד|העמידי} אותו זקוף',
   dark: 'חשוך מדי, צריך יותר אור',
-  no_player: 'לא רואים אותך, היכנס לפריים',
-  cut: 'לא רואים את כל הגוף, זוז קצת',
-  no_legs: 'לא רואים את הרגליים, פנה את מה שמסתיר או הרחק את הטלפון',
-  far: 'רחוק מדי, התקרב לטלפון',
-  close: 'קרוב מדי, התרחק מהטלפון',
-  headroom: 'צריך יותר מקום מעל הראש, התרחק קצת',
-  not_side: 'הסתובב, הטלפון צריך לראות אותך מהצד',
-  wrong_side: 'הטלפון בצד הלא נכון, העבר אותו לצד של היד הקולעת',
+  no_player: 'לא רואים אותך, {היכנס|היכנסי} לפריים',
+  cut: 'לא רואים את כל הגוף, {זוז|זוזי} קצת',
+  no_legs: 'לא רואים את הרגליים, {פנה|פני} את מה שמסתיר או {הרחק|הרחיקי} את הטלפון',
+  far: 'רחוק מדי, {התקרב|התקרבי} לטלפון',
+  close: 'קרוב מדי, {התרחק|התרחקי} מהטלפון',
+  headroom: 'צריך יותר מקום מעל הראש, {התרחק|התרחקי} קצת',
+  not_side: '{הסתובב|הסתובבי}, הטלפון צריך לראות אותך מהצד',
+  wrong_side: 'הטלפון בצד הלא נכון, {העבר|העבירי} אותו לצד של היד הקולעת',
   hold: 'מצוין, עוד רגע',
   ready: 'הטלפון במקום ויציב, אפשר להתחיל',
   bumped: 'הטלפון זז, בודק מחדש',
@@ -322,24 +337,31 @@ function measureShots(samples, times, hand) {
 // The basics, most important first. The limits come from one player's trial rounds
 // (good form against deliberate mistakes) and still need a coach and young players.
 const BASICS = [
-  { bad: m => m.knee > 120, good: 'כופפת ברכיים ונתת לרגליים לעבוד', fix: 'כופף יותר ברכיים. הכוח מגיע מהרגליים',
-    drill: '5 זריקות קרוב לסל: רד, הרגש את הרגליים, וזרוק' },
-  { bad: m => m.time > .55, good: 'זרקת בתנועה אחת רציפה', fix: 'בלי לעצור באמצע. הרגליים והיד עובדות יחד',
-    drill: '5 זריקות קרוב לסל: כשהרגליים מתיישרות, הכדור כבר עולה' },
-  { bad: m => m.straight < 160, good: 'יישרת את היד עד הסוף', fix: 'יישר את היד עד הסוף, גבוה למעלה',
-    drill: '5 זריקות קרוב לסל: סיים כל אחת עם יד ישרה לגמרי' },
-  { bad: m => m.hold < .28, good: 'השארת את היד למעלה אחרי הזריקה', fix: 'תשאיר את היד למעלה אחרי הזריקה',
-    drill: '5 זריקות: היד נשארת למעלה עד שהכדור מגיע לסל' },
-  { bad: m => m.drift > 1.35, good: 'נחתת יציב', fix: 'תנחת כמעט באותו מקום שקפצת ממנו',
-    drill: '5 זריקות מעל קו: קפוץ ונחת קרוב לקו' },
+  { bad: m => m.straight < 160, sure: m => m.straight > 165, good: 'יישרת את היד עד הסוף', fix: '{יישר|יישרי} את היד עד הסוף, גבוה למעלה',
+    drill: 'קליעה ביד אחת',
+    how: '{עמוד|עמדי} צעד מהסל {וזרוק|וזרקי} רק עם היד הקולעת. בסוף כל זריקה היד ישרה לגמרי, גבוה למעלה.' },
+  // Shallow knees with a long pause is usually the pause, unless the legs barely bend at all.
+  { bad: m => m.knee > 125 || (m.knee > 113 && m.time <= .55), sure: m => m.knee < 105, good: 'כופפת ברכיים ונתת לרגליים לעבוד', fix: '{כופף|כופפי} יותר ברכיים. הכוח מגיע מהרגליים',
+    drill: 'זריקה מכיפוף עמוק',
+    how: '{רד|רדי} לכיפוף עמוק עם הכדור מוכן, {וזרוק|וזרקי} ישר משם. {תרגיש|תרגישי} איך הרגליים דוחפות את הכדור.' },
+  { bad: m => m.time > .55, sure: m => m.time < .42, good: 'זרקת בתנועה אחת רציפה', fix: 'בלי לעצור באמצע. הרגליים והיד עובדות יחד',
+    drill: 'עלייה על קצות האצבעות',
+    how: '{עמוד|עמדי} קרוב לסל {וזרוק|וזרקי} בלי קפיצה. הרגליים מתיישרות, {אתה|את} עולה על קצות האצבעות והכדור יוצא, הכול בתנועה אחת.' },
+  { bad: m => m.hold < .28, sure: m => m.hold > .4, good: 'השארת את היד למעלה אחרי הזריקה', fix: '{תשאיר|תשאירי} את היד למעלה אחרי הזריקה',
+    drill: 'היד מחכה לכדור',
+    how: 'אחרי השחרור היד נשארת למעלה. מורידים אותה רק כשהכדור נוגע בטבעת או בסל.' },
+  { bad: m => m.drift > 1.35, sure: m => m.drift < 1, good: 'נחתת יציב', fix: '{תנחת|תנחתי} כמעט באותו מקום שקפצת ממנו',
+    drill: 'נחיתה על הסימון',
+    how: '{סמן|סמני} על הרצפה את המקום שבו צריך לנחות. {קפוץ, זרוק ונחת|קפצי, זרקי ונחתי} בדיוק עליו.' },
 ];
 // Judged on the middle value of the round, so one odd shot changes nothing.
 function feedback(shots) {
   if (shots.length < 3) return null;
   const m = Object.fromEntries(Object.keys(shots[0]).map(k => [k, median(shots.map(x => x[k]))]));
   const fix = BASICS.find(b => b.bad(m));
-  const good = BASICS.find(b => !b.bad(m));
-  return { good: good?.good, fix: fix?.fix, drill: fix?.drill };
+  // Praise only what is clearly good, never something close to the limit.
+  const good = BASICS.find(b => b !== fix && b.sure(m));
+  return { good: good?.good, fix: fix?.fix, drill: fix?.drill, how: fix?.how };
 }
 
 // Body points only, never the picture. Kept in memory until the player shares them.
@@ -379,12 +401,17 @@ const voice = {
     // Let the current sentence finish, unless this one is urgent.
     if (!now && window.speechSynthesis?.speaking && t - this.saidAt < 4) return;
     this.said = state; this.saidAt = t;
-    this.say(TEXT[state]);
+    this.say(words(TEXT[state]));
   },
   reset() { this.state = this.said = null; this.saidAt = -99; },
 };
 
 // ---------- app ----------
+// Strings hold {masculine|feminine}; words() picks the one for this player.
+let girl = false;
+const words = text => text?.replace(/\{([^|}]*)\|([^}]*)\}/g, (_, m, f) => girl ? f : m);
+const REPS = '10 עד 20 חזרות.';
+
 const $ = id => document.getElementById(id);
 const video = $('video'), canvas = $('canvas'), ctx = canvas.getContext('2d');
 const lightCanvas = Object.assign(document.createElement('canvas'), { width: 32, height: 32 });
@@ -401,6 +428,18 @@ function setHand(h) {
   $('ballDot').setAttribute('cx', flip ? 184 : 216);
 }
 
+function setGirl(value) {
+  girl = value;
+  $('girl').setAttribute('aria-pressed', girl);
+  $('boy').setAttribute('aria-pressed', !girl);
+  for (const el of document.querySelectorAll('[data-f]')) {
+    el.dataset.m ??= el.textContent;
+    el.textContent = el.dataset[girl ? 'f' : 'm'];
+  }
+  try { localStorage.setItem('girl', girl ? '1' : ''); } catch {}
+  if (done && !$('result').hidden) showShots();
+}
+
 async function loadPose() {
   if (pose) return;
   const { PoseLandmarker, FilesetResolver } = await import(LIB + '/vision_bundle.mjs');
@@ -412,7 +451,7 @@ async function loadPose() {
 
 function fail(message) {
   stop();
-  $('error').textContent = message;
+  $('error').textContent = words(message);
   $('error').hidden = false;
 }
 
@@ -439,7 +478,7 @@ async function flip() {
   catch (e) {
     console.error(e);
     facing = facing === 'user' ? 'environment' : 'user';   // retry with the one that worked
-    if (run === session) fail('לא הצלחתי לפתוח את המצלמה השנייה. לחץ "התחל בדיקה" כדי לחזור לקודמת.');
+    if (run === session) fail('לא הצלחתי לפתוח את המצלמה השנייה. {לחץ|לחצי} "{התחל|התחילי} בדיקה" כדי לחזור לקודמת.');
   } finally { $('flip').disabled = false; }
 }
 
@@ -453,7 +492,7 @@ async function start() {
     // This must be the first thing awaited: iPhone asks only during the tap.
     if (window.DeviceMotionEvent?.requestPermission) {
       const answer = await DeviceMotionEvent.requestPermission().catch(() => 'denied');
-      if (answer !== 'granted') return fail('בלי גישה לחיישן התנועה אי אפשר לבדוק שהטלפון יציב. סגור את העמוד, פתח אותו שוב ואשר את הגישה.');
+      if (answer !== 'granted') return fail('בלי גישה לחיישן התנועה אי אפשר לבדוק שהטלפון יציב. {סגור|סגרי} את העמוד, {פתח|פתחי} אותו שוב {ואשר|ואשרי} את הגישה.');
     }
     session.onMotion = e => {
       const r = e.rotationRate, g = e.accelerationIncludingGravity;
@@ -468,28 +507,32 @@ async function start() {
     await openCamera(session);
     button.textContent = 'טוען זיהוי גוף';
     await loadPose();
-    if (!session.events) return fail('הטלפון לא שולח נתוני תנועה. פתח את העמוד בספארי באייפון.');
+    if (!session.events) return fail('הטלפון לא שולח נתוני תנועה. {פתח|פתחי} את העמוד בספארי באייפון.');
     session.lock = await navigator.wakeLock?.request('screen').catch(() => null);
     $('home').hidden = true; $('live').hidden = false;
     session.count = 0; session.from = performance.now(); session.ms = 0;
     requestAnimationFrame(loop);
   } catch (e) {
     console.error(e);
-    fail(e.name === 'NotAllowedError' ? 'אין גישה למצלמה. אשר אותה בהגדרות ספארי ונסה שוב.'
+    fail(e.name === 'NotAllowedError' ? 'אין גישה למצלמה. {אשר|אשרי} אותה בהגדרות ספארי {ונסה|ונסי} שוב.'
       : e.name === 'NotFoundError' ? 'לא נמצאה מצלמה.'
       : 'משהו לא נטען: ' + e.message);
   } finally {
-    button.disabled = false; button.textContent = 'התחל בדיקה';
+    button.disabled = false; button.textContent = button.dataset[girl ? 'f' : 'm'];
   }
 }
 
 const COLUMNS = [['knee', '°', 0], ['time', '', 2], ['straight', '°', 0], ['hold', '', 2], ['drift', '', 1]];
 function showShots() {
   const { shots } = done;
-  const tip = feedback(shots);
+  const raw = feedback(shots);
+  const tip = raw && { good: raw.good, fix: words(raw.fix), drill: raw.drill, how: raw.how && words(raw.how) + ' ' + REPS };
   $('good').textContent = !tip ? 'צריך לפחות 3 זריקות כדי לתת משוב.' : tip.good ? 'טוב: ' + tip.good + '.' : '';
-  $('fix').textContent = !tip ? '' : tip.fix ? 'לתקן: ' + tip.fix + '.' : 'כל מה שבדקנו נראה טוב. המשך ככה!';
-  $('drill').textContent = tip?.drill ? 'תרגיל: ' + tip.drill + '.' : '';
+  $('fix').textContent = !tip ? '' : tip.fix ? 'לתקן: ' + tip.fix + '.' : words('כל מה שבדקנו נראה טוב. {המשך|המשיכי} ככה!');
+  $('drill').textContent = tip?.drill ? `תרגיל: ${tip.drill}. ${tip.how}` : '';
+  $('report').hidden = !tip;
+  done.tip = tip;
+  makeCard();
   $('table').hidden = !trial || !shots.length;
   const show = (v, [, unit, digits]) => v.toFixed(digits) + unit;
   const row = (name, values) => `<tr><th scope="row">${name}</th>${values.map(v => `<td>${v}</td>`).join('')}</tr>`;
@@ -498,14 +541,74 @@ function showShots() {
     const all = shots.map(x => x[c[0]]);
     return show(Math.max(...all) - Math.min(...all), c);
   }));
-  $('count').textContent = `ספרתי ${shots.length} זריקות` + (trial ? ` בסבב ${done.rec.name[0]}` : '');
+  $('count').textContent = `ספרתי ${shots.length} זריקות` + (trial && done.rec.name !== 'shots' ? ` בסבב ${done.rec.name[0]}` : '');
+}
+
+// ---------- report card ----------
+const LINK = location.origin + location.pathname;
+function drawCard({ tip, shots, name, date }) {
+  const W = 1080, H = 1350, M = 72, c = Object.assign(document.createElement('canvas'), { width: W, height: H });
+  const x = c.getContext('2d'), font = (size, weight = 400) => x.font = `${weight} ${size}px -apple-system, "Helvetica Neue", Arial, sans-serif`;
+  x.direction = 'rtl'; x.textAlign = 'right'; x.textBaseline = 'alphabetic';
+  const wrap = (text, width) => text.split(' ').reduce((lines, word) => {
+    const joined = lines.length ? lines.at(-1) + ' ' + word : word;
+    if (lines.length && x.measureText(joined).width <= width) lines[lines.length - 1] = joined; else lines.push(word);
+    return lines;
+  }, []);
+  const box = (y, label, title, body, back, ink) => {
+    font(46, 700); const head = wrap(title, W - 2 * M - 80);
+    font(36); const text = body ? wrap(body, W - 2 * M - 80) : [];
+    const h = 96 + head.length * 56 + (text.length ? 12 + text.length * 48 : 0) + 20;
+    x.fillStyle = back; x.beginPath(); x.roundRect(M, y, W - 2 * M, h, 28); x.fill();
+    x.fillStyle = ink; let line = y + 58;
+    font(32); x.fillText(label, W - M - 40, line); line += 58;
+    font(46, 700); for (const l of head) { x.fillText(l, W - M - 40, line); line += 56; }
+    line += 6; font(36); for (const l of text) { x.fillText(l, W - M - 40, line); line += 48; }
+    return y + h + 24;
+  };
+  x.fillStyle = '#15161a'; x.fillRect(0, 0, W, H);
+  // Court seen from above
+  x.save(); x.beginPath(); x.rect(0, 0, W, 330); x.clip();
+  x.fillStyle = '#dba463'; x.fillRect(0, 0, W, 330);
+  x.strokeStyle = '#f6efe4'; x.lineWidth = 9;
+  x.beginPath(); x.arc(150, 0, 300, 0, Math.PI); x.stroke();
+  x.fillStyle = '#15161a'; x.fillRect(50, -10, 200, 190); x.strokeRect(50, -10, 200, 190);
+  x.beginPath(); x.arc(150, 180, 66, 0, 2 * Math.PI); x.stroke();
+  x.strokeStyle = '#d9482b'; x.beginPath(); x.arc(150, 52, 26, 0, 2 * Math.PI); x.stroke();
+  x.restore();
+  x.fillStyle = '#15161a';
+  let size = 84; font(size, 800);
+  const title = name || 'דו"ח קליעה';
+  while (x.measureText(title).width > 560 && size > 40) font(--size, 800);
+  x.fillText(title, W - M, 170);
+  font(38, 600); x.fillText((name ? 'דו"ח קליעה, ' : '') + date, W - M, 232);
+  x.fillText(`${shots} זריקות`, W - M, 284);
+  let y = 366;
+  if (tip.good) y = box(y, 'מה טוב', tip.good, '', '#1c5a38', '#ffffff');
+  if (tip.fix) {
+    y = box(y, 'מה לתקן', tip.fix, '', '#f6efe4', '#15161a');
+    y = box(y, 'התרגיל שלך', tip.drill, tip.how, '#2a2c33', '#f6efe4');
+  } else y = box(y, 'מה לתקן', words('כל מה שבדקנו נראה טוב. {המשך|המשיכי} ככה!'), '', '#f6efe4', '#15161a');
+  x.textAlign = 'center'; x.fillStyle = '#f6efe4';
+  font(32); x.fillText('רוצים לבדוק גם את הקליעה שלכם?', W / 2, H - 92);
+  x.direction = 'ltr'; font(32, 700); x.fillText(LINK.replace(/^https?:\/\/|\/$/g, ''), W / 2, H - 46);
+  return { canvas: c, bottom: y };
+}
+// Made ahead of the tap: iPhone opens the share menu only right after one.
+function makeCard() {
+  const round = done;
+  if (!round?.tip) return;
+  round.card = null;
+  const { canvas } = drawCard({ tip: round.tip, shots: round.shots.length, name: $('player').value.trim(), date: round.date });
+  const turn = round.turn = (round.turn || 0) + 1;
+  canvas.toBlob(blob => { if (blob && round.turn === turn) round.card = new File([blob], 'shooting-report.png', { type: 'image/png' }); }, 'image/png');
 }
 
 function stop() {
   if (!run) return;
   if (run.rec.rows.length) {
     const { times } = run.shots;
-    done = { rec: run.rec, times,
+    done = { rec: run.rec, times, date: new Date().toLocaleDateString('he-IL'),
       shots: times.length ? measureShots(run.rec.samples, times, hand) : [] };
     showShots();
     $('result').hidden = false;
@@ -555,7 +658,7 @@ function loop() {
       if (s.shots.add(t, landmarks, video.videoWidth / video.videoHeight)) voice.say(String(s.shots.times.length));
     } else { s.readyAt = null; s.shots.restart(); }
     const counting = state === 'ready' && (s.shots.times.length || t - s.readyAt > 4);
-    $('status').textContent = counting ? `זריקות: ${s.shots.times.length}` : TEXT[state];
+    $('status').textContent = counting ? `זריקות: ${s.shots.times.length}` : words(TEXT[state]);
     $('status').className = state;
     voice.update(state, t);
     if (now - s.from > 1000) {
@@ -567,17 +670,26 @@ function loop() {
 
 // Opening the page with #test at the end of the address adds the trial picker.
 const trial = location.hash === '#test';
-$('trial').hidden = !trial;
+$('trial').hidden = $('raw').hidden = !trial;
+$('boy').onclick = () => setGirl(false);
+$('girl').onclick = () => setGirl(true);
+try { setGirl(!!localStorage.getItem('girl')); } catch { setGirl(false); }
 $('right').onclick = () => setHand('right');
 $('left').onclick = () => setHand('left');
 $('start').onclick = start;
-$('share').onclick = async () => {
-  const data = done.rec.file(done.times);
-  if (navigator.canShare?.({ files: [data] })) return navigator.share({ files: [data] }).catch(() => {});
-  const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(data), download: data.name });
+async function shareFile(file, text) {
+  if (navigator.canShare?.({ files: [file] })) return navigator.share({ files: [file], text }).catch(() => {});
+  const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(file), download: file.name });
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+$('share').onclick = () => shareFile(done.rec.file(done.times));
+$('send').onclick = () => done.card && shareFile(done.card, LINK);
+$('player').oninput = () => {
+  try { localStorage.setItem('player', $('player').value); } catch {}
+  makeCard();
 };
+try { $('player').value = localStorage.getItem('player') || ''; } catch {}
 $('flip').onclick = flip;
 $('stop').onclick = stop;
 </script>
